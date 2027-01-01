@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Собери их все! — снегопад и звездопад</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; overflow:hidden; }
+  body {
+    font-family:'Segoe UI', system-ui, -apple-system, sans-serif;
+    user-select:none; -webkit-user-select:none;
+    touch-action:none;
+    cursor:crosshair;
+  }
+  /* темы режимов */
+  body.theme-snow { background: linear-gradient(180deg, #050816 0%, #0d1b3e 40%, #23406e 75%, #3d6194 100%); }
+  body.theme-star { background: linear-gradient(180deg, #01010c 0%, #070722 40%, #151040 75%, #251a55 100%); }
+
+  #scene { position:fixed; inset:0; overflow:hidden; }
+
+  /* звёзды */
+  .star { position:absolute; background:#fff; border-radius:50%; animation:twinkle 3s ease-in-out infinite; }
+  @keyframes twinkle { 0%,100% { opacity:.2 } 50% { opacity:.9 } }
+
+  /* луна — только в режиме звездопада */
+  .moon {
+    display:none;
+    position:absolute; right:9%; top:10%;
+    width:110px; height:110px; border-radius:50%;
+    background: radial-gradient(circle at 35% 35%, #fffbe8 0%, #ffe9b0 45%, #f0cf85 100%);
+    box-shadow: 0 0 50px 18px rgba(255,232,170,.35), 0 0 140px 60px rgba(255,232,170,.12);
+  }
+  .moon::before { content:''; position:absolute; left:22%; top:48%; width:20%; height:20%; border-radius:50%; background:rgba(190,150,80,.25); }
+  .moon::after  { content:''; position:absolute; left:55%; top:25%; width:14%; height:14%; border-radius:50%; background:rgba(190,150,80,.22); }
+  body.theme-star .moon { display:block; }
+  body.theme-star .ground { display:none; }
+
+  /* падающие звёзды-метеоры на фоне */
+  .shooting {
+    position:absolute; width:130px; height:2px; border-radius:2px;
+    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.9));
+    animation:shoot linear infinite;
+  }
+  body.theme-snow .shooting { display:none; }
+  @keyframes shoot {
+    0%   { transform: translate(0,0) rotate(-32deg); opacity:0; }
+    8%   { opacity:1; }
+    40%  { opacity:.9; }
+    52%  { transform: translate(-75vw, 47vw) rotate(-32deg); opacity:0; }
+    100% { transform: translate(-75vw, 47vw) rotate(-32deg); opacity:0; }
+  }
+
+  /* фоновый (неигровой) снег / мерцания */
+  .bgflake {
+    position:absolute; top:-30px; color:rgba(255,255,255,.3);
+    pointer-events:none; animation:fall linear infinite; will-change:transform;
+  }
+  .bgflake.gold { color:rgba(255,225,150,.35); }
+  @keyframes fall { to { transform:translateY(115vh); } }
+
+  /* сугроб */
+  .ground {
+    position:absolute; left:-10%; width:120%; bottom:-45px; height:95px;
+    background:#e8f1ff; border-radius:50% 50% 0 0 / 100% 100% 0 0;
+    box-shadow:0 -8px 30px rgba(255,255,255,.15);
+  }
+  .ground.back { bottom:-60px; background:#cddcf7; height:115px; opacity:.8; }
+
+  /* HUD: счётчик и таймер в углах */
+  .hud {
+    position:absolute; top:14px; z-index:10;
+    display:flex; align-items:center; gap:8px;
+    background:rgba(255,255,255,.12);
+    border:1px solid rgba(255,255,255,.25);
+    backdrop-filter:blur(6px);
+    padding:8px 18px; border-radius:999px;
+    color:#fff; font-size:20px; font-weight:600; letter-spacing:.5px;
+  }
+  #score { left:14px; }
+  #timer { right:14px; }
+  #timer.low { color:#ff8080; border-color:rgba(255,120,120,.5); animation:pulse .5s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform:scale(1.08); } }
+
+  /* игровые снежинки / звёзды */
+  .flake {
+    position:absolute; top:0; left:0; line-height:1; z-index:5;
+    cursor:pointer; will-change:transform;
+  }
+  body.theme-snow .flake { color:#fff; text-shadow:0 0 8px rgba(160,210,255,.9), 0 0 22px rgba(140,190,255,.5); }
+  body.theme-star .flake { color:#ffe27a; text-shadow:0 0 8px rgba(255,215,120,.95), 0 0 24px rgba(255,190,60,.55); }
+
+  /* эффекты поимки */
+  .pop {
+    position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px;
+    border-radius:50%; border:3px solid rgba(255,255,255,.9);
+    animation:pop .4s ease-out forwards; pointer-events:none; z-index:6;
+  }
+  body.theme-star .pop { border-color:rgba(255,226,122,.95); }
+  @keyframes pop { to { transform:scale(4); opacity:0; } }
+  .plus {
+    position:absolute; transform:translate(-50%,-50%);
+    color:#fff; font-weight:700; font-size:20px;
+    text-shadow:0 0 8px rgba(140,190,255,.8);
+    animation:rise .7s ease-out forwards; pointer-events:none; z-index:6;
+  }
+  body.theme-star .plus { color:#ffe27a; text-shadow:0 0 8px rgba(255,190,60,.8); }
+  @keyframes rise { to { transform:translate(-50%,-170%); opacity:0; } }
+
+  /* экраны (старт / конец) */
+  .overlay {
+    position:fixed; inset:0; z-index:20;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; color:#fff; padding:20px;
+    background:rgba(4,8,22,.72); backdrop-filter:blur(7px);
+  }
+  .overlay.hidden { display:none; }
+  .overlay h1 { font-size:clamp(34px, 7vw, 64px); margin-bottom:18px; text-shadow:0 0 24px rgba(140,190,255,.6); }
+  .overlay p { font-size:clamp(16px, 2.6vw, 21px); color:#cfe0ff; margin:8px 0; line-height:1.5; }
+  .overlay .big-num {
+    font-size:clamp(48px, 9vw, 80px); font-weight:800; color:#fff;
+    text-shadow:0 0 30px rgba(150,200,255,.8); margin:10px 0 4px;
+  }
+  .modes { display:flex; gap:18px; flex-wrap:wrap; justify-content:center; margin-top:4px; }
+  .modes .btn { margin-top:8px; }
+  .credit { position:absolute; bottom:18px; left:0; right:0; text-align:center; font-size:13px; color:rgba(207,224,255,.6); }
+
+  /* переключатель бесконечного режима */
+  .toggle-row { display:flex; align-items:center; gap:12px; margin-top:24px; color:#cfe0ff; font-size:16px; }
+  .toggle { position:relative; display:inline-block; width:54px; height:28px; flex:none; }
+  .toggle input { position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer; z-index:2; }
+  .toggle .track { position:absolute; inset:0; background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.3); border-radius:999px; transition:background .2s, border-color .2s; pointer-events:none; }
+  .toggle .thumb { position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.4); transition:transform .2s; }
+  .toggle input:checked ~ .track { background:#4f9dff; border-color:#7db8ff; }
+  .toggle input:checked ~ .track .thumb { transform:translateX(26px); }
+
+  /* кнопка остановки, видна только в бесконечном режиме */
+  #stop-btn {
+    position:absolute; bottom:22px; left:50%; transform:translateX(-50%);
+    z-index:10; cursor:pointer; white-space:nowrap;
+    background:rgba(255,90,90,.22); border:1px solid rgba(255,120,120,.55);
+    color:#fff; padding:10px 28px; border-radius:999px;
+    font-size:17px; font-weight:600; letter-spacing:.3px;
+    backdrop-filter:blur(6px);
+    transition:background .15s ease;
+  }
+  #stop-btn:hover { background:rgba(255,90,90,.4); }
+  #stop-btn.hidden { display:none; }
+
+  /* пауза: кнопка рядом с таймером + подсказка по центру */
+  #top-right { position:absolute; top:14px; right:14px; z-index:10; display:flex; align-items:center; gap:10px; }
+  #timer { position:static; }
+  #pause-btn {
+    width:46px; height:46px; border-radius:50%;
+    background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25);
+    backdrop-filter:blur(6px);
+    color:#fff; font-size:18px; line-height:1; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition:transform .15s ease, background .15s ease;
+  }
+  #pause-btn:hover { background:rgba(255,255,255,.25); transform:scale(1.08); }
+  #pause-btn.hidden { display:none; }
+  #pause-hint {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    z-index:15; text-align:center; pointer-events:none;
+  }
+  #pause-hint.hidden { display:none; }
+  .ph-big { font-size:44px; font-weight:800; color:rgba(255,255,255,.9); text-shadow:0 0 24px rgba(140,190,255,.7); letter-spacing:3px; }
+  .ph-sub { margin-top:10px; font-size:15px; color:rgba(207,224,255,.75); }
+  .btn {
+    margin-top:28px; padding:15px 44px;
+    font-size:20px; font-weight:700; font-family:inherit;
+    color:#0d1b3e; background:linear-gradient(180deg, #ffffff, #bcd6ff);
+    border:none; border-radius:999px; cursor:pointer;
+    box-shadow:0 6px 24px rgba(140,190,255,.45);
+    transition:transform .15s ease, box-shadow .15s ease;
+  }
+  .btn:hover { transform:scale(1.06); box-shadow:0 8px 32px rgba(160,205,255,.65); }
+  .btn:active { transform:scale(.97); }
+</style>
+</head>
+<body class="theme-snow">
+<div id="scene">
+  <div id="bg"></div>
+  <div class="moon"></div>
+  <div class="ground back"></div>
+  <div class="ground"></div>
+  <div id="field"></div>
+  <div class="hud" id="score"><span id="score-icon">❄</span> <span id="score-num">0</span></div>
+  <div id="top-right">
+    <button id="pause-btn" class="hidden" title="Пауза (P)">⏸</button>
+    <div class="hud" id="timer">⏱ <span id="time-num">1:00</span></div>
+  </div>
+  <div id="stop-btn" class="hidden">⏹ Остановить игру</div>
+  <div id="pause-hint" class="hidden"><div class="ph-big">⏸ Пауза</div><div class="ph-sub">нажми P или кнопку, чтобы продолжить</div></div>
+</div>
+
+<div class="overlay" id="start-screen">
+  <h1>Собери их все!</h1>
+  <p id="start-desc">Выбери режим — у тебя будет <b>1 минута</b>, чтобы поймать как можно больше!</p>
+  <div class="modes">
+    <button class="btn" id="btn-snow">❄ Снегопад</button>
+    <button class="btn" id="btn-star">⭐ Звёздный дождь</button>
+  </div>
+  <div class="toggle-row">
+    <label class="toggle">
+      <input type="checkbox" id="inf-toggle-start">
+      <span class="track"><span class="thumb"></span></span>
+    </label>
+    <span>Бесконечный режим</span>
+  </div>
+  <div class="credit">Создано Xenant при помощи Qwen3.8 27B</div>
+</div>
+
+<div class="overlay hidden" id="gameover-screen">
+  <h1>Игра окончена</h1>
+  <p id="collect-label">Собрано снежинок</p>
+  <div class="big-num" id="final-count">0</div>
+  <p id="best-line" style="display:none">🏆 Рекорд: <span id="best-count"></span></p>
+  <p id="time-line" style="display:none">⏱ Время: <span id="time-val">0:00</span></p>
+  <button class="btn" id="restart-btn">Начать заново</button>
+  <button class="btn" id="switch-mode-btn">Сменить режим</button>
+  <div class="toggle-row">
+    <label class="toggle">
+      <input type="checkbox" id="inf-toggle-end">
+      <span class="track"><span class="thumb"></span></span>
+    </label>
+    <span>Бесконечный режим</span>
+  </div>
+  <div class="credit">Создано Xenant при помощи Qwen3.8 27B</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var DURATION = 60; // длительность партии, секунд
+
+  var MODES = {
+    snow: { icon: '❄', symbol: '❄', label: 'Собрано снежинок', bestKey: 'snowcatch-best-snow' },
+    star: { icon: '⭐', symbol: '★', label: 'Собрано звёзд', bestKey: 'snowcatch-best-star' }
+  };
+
+  var currentMode = 'snow';
+
+  var field = document.getElementById('field');
+  var scoreNum = document.getElementById('score-num');
+  var scoreIcon = document.getElementById('score-icon');
+  var timeNum = document.getElementById('time-num');
+  var timerHud = document.getElementById('timer');
+  var startScreen = document.getElementById('start-screen');
+  var gameoverScreen = document.getElementById('gameover-screen');
+  var finalCount = document.getElementById('final-count');
+  var collectLabel = document.getElementById('collect-label');
+  var bestLine = document.getElementById('best-line');
+  var bestCount = document.getElementById('best-count');
+  var switchBtn = document.getElementById('switch-mode-btn');
+  var startDesc = document.getElementById('start-desc');
+  var stopBtn = document.getElementById('stop-btn');
+  var timeLine = document.getElementById('time-line');
+  var timeVal = document.getElementById('time-val');
+  var infToggleStart = document.getElementById('inf-toggle-start');
+  var infToggleEnd = document.getElementById('inf-toggle-end');
+  var pauseBtn = document.getElementById('pause-btn');
+  var pauseHint = document.getElementById('pause-hint');
+
+  var infiniteMode = false;
+  var paused = false;
+
+  var flakes = [];
+  var running = false;
+  var score = 0;
+  var timeLeft = DURATION;
+  var elapsed = 0;
+  var spawnIn = 0.3;
+  var lastFrame = 0;
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  /* ---------- фоновое оформление: звёзды, снег / мерцания, метеоры ---------- */
+  function makeBg(mode) {
+    var bg = document.getElementById('bg');
+    bg.innerHTML = '';
+    var i, el, s, dur;
+
+    var starCount = mode === 'star' ? 150 : 70;   // в режиме звездопада неба звёзд больше
+    for (i = 0; i < starCount; i++) {
+      el = document.createElement('div');
+      el.className = 'star';
+      s = mode === 'star' ? rand(1, 3) : rand(1, 2.5);
+      el.style.width = s + 'px';
+      el.style.height = s + 'px';
+      el.style.left = rand(0, 100) + '%';
+      el.style.top = rand(0, 85) + '%';
+      el.style.animationDelay = rand(0, 3) + 's';
+      bg.appendChild(el);
+    }
+
+    var bgSym = mode === 'star' ? '✦' : '❄';
+    var bgCount = mode === 'star' ? 22 : 30;
+    for (i = 0; i < bgCount; i++) {
+      el = document.createElement('div');
+      el.className = 'bgflake' + (mode === 'star' ? ' gold' : '');
+      el.textContent = bgSym;
+      el.style.left = rand(0, 100) + '%';
+      el.style.fontSize = mode === 'star' ? rand(7, 14) + 'px' : rand(8, 18) + 'px';
+      dur = rand(9, 22);
+      el.style.animationDuration = dur + 's';
+      el.style.animationDelay = -rand(0, dur) + 's';
+      bg.appendChild(el);
+    }
+
+    if (mode === 'star') {   // летящие метеоры
+      for (i = 0; i < 3; i++) {
+        el = document.createElement('div');
+        el.className = 'shooting';
+        el.style.top = rand(5, 40) + '%';
+        el.style.left = rand(55, 95) + '%';
+        dur = rand(5, 9);
+        el.style.animationDuration = dur + 's';
+        el.style.animationDelay = rand(0, dur) + 's';
+        bg.appendChild(el);
+      }
+    }
+  }
+
+  function setMode(mode) {
+    currentMode = mode;
+    document.body.className = 'theme-' + mode;
+    scoreIcon.textContent = MODES[mode].icon;
+    collectLabel.textContent = MODES[mode].label;
+    makeBg(mode);
+  }
+
+  /* ---------- игровая логика ---------- */
+  function spawnFlake() {
+    var size = Math.random() < 0.1 ? rand(52, 64) : rand(24, 44);
+    var el = document.createElement('div');
+    el.className = 'flake';
+    el.textContent = MODES[currentMode].symbol;
+    el.style.fontSize = size + 'px';
+
+    var speedMul = currentMode === 'star' ? 1.15 : 1; // звёзды падают быстрее
+    var f = {
+      el: el,
+      size: size,
+      x: rand(size / 2 + 4, window.innerWidth - size / 2 - 4),
+      y: -size,
+      speed: (rand(70, 130) + (infiniteMode ? 0 : Math.min(elapsed * 1.1, 70))) * speedMul,
+      rot: rand(0, 360),
+      rotSpeed: rand(-140, 140),
+      amp: rand(8, 36),
+      freq: rand(0.6, 1.6),
+      phase: rand(0, Math.PI * 2),
+      dead: false
+    };
+
+    el.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      onCatch(f);
+    });
+
+    field.appendChild(el);
+    flakes.push(f);
+    render(f);
+  }
+
+  function render(f) {
+    f.el.style.transform = 'translate(' + (f.x - f.size / 2) + 'px,' +
+                           (f.y - f.size / 2) + 'px) rotate(' + f.rot + 'deg)';
+  }
+
+  function onCatch(f) {
+    if (!running || f.dead) return;
+    f.dead = true;
+    var i = flakes.indexOf(f);
+    if (i > -1) flakes.splice(i, 1);
+    score++;
+    scoreNum.textContent = score;
+    burst(f.x, f.y);
+    f.el.remove();
+  }
+
+  function burst(x, y) {
+    var p = document.createElement('div');
+    p.className = 'pop';
+    p.style.left = x + 'px';
+    p.style.top = y + 'px';
+    field.appendChild(p);
+    setTimeout(function () { p.remove(); }, 450);
+
+    var t = document.createElement('div');
+    t.className = 'plus';
+    t.textContent = '+1';
+    t.style.left = x + 'px';
+    t.style.top = (y - 14) + 'px';
+    field.appendChild(t);
+    setTimeout(function () { t.remove(); }, 750);
+  }
+
+  function clearFlakes() {
+    for (var i = 0; i < flakes.length; i++) flakes[i].el.remove();
+    flakes = [];
+    var extras = field.querySelectorAll('.pop, .plus');
+    for (var j = 0; j < extras.length; j++) extras[j].remove();
+  }
+
+  function fmt(t) {
+    t = Math.ceil(t);
+    var m = Math.floor(t / 60);
+    var s = t % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function updateHud() {
+    if (infiniteMode) {
+      timeNum.textContent = fmt(elapsed);
+      timerHud.classList.remove('low');
+    } else {
+      timeNum.textContent = fmt(timeLeft);
+      timerHud.classList.toggle('low', timeLeft > 0 && timeLeft <= 10.5);
+    }
+  }
+
+  function loop(now) {
+    if (!running || paused) return;
+    var dt = Math.min((now - lastFrame) / 1000, 0.05);
+    lastFrame = now;
+
+    elapsed += dt;
+    if (!infiniteMode) {
+      timeLeft -= dt;
+      if (timeLeft <= 0) {
+        timeLeft = 0;
+        updateHud();
+        endGame();
+        return;
+      }
+    }
+    updateHud();
+
+    spawnIn -= dt;
+    if (spawnIn <= 0 && flakes.length < 40) {
+      spawnFlake();
+      var k = infiniteMode ? 0 : elapsed / DURATION;
+      spawnIn = (0.85 - 0.4 * k) * rand(0.7, 1.3);
+    }
+
+    var W = window.innerWidth;
+    var H = window.innerHeight;
+    for (var i = flakes.length - 1; i >= 0; i--) {
+      var f = flakes[i];
+      f.y += f.speed * dt;
+      f.rot += f.rotSpeed * dt;
+      f.phase += f.freq * dt;
+      f.x += Math.cos(f.phase) * f.amp * dt;
+      if (f.x < f.size / 2) { f.x = f.size / 2; f.phase = Math.PI - f.phase; }
+      if (f.x > W - f.size / 2) { f.x = W - f.size / 2; f.phase = Math.PI - f.phase; }
+      if (f.y - f.size / 2 > H) {
+        flakes.splice(i, 1);
+        f.el.remove();
+        continue;
+      }
+      render(f);
+    }
+    requestAnimationFrame(loop);
+  }
+
+  function startGame(mode) {
+    if (mode) setMode(mode);
+    clearFlakes();
+    score = 0;
+    scoreNum.textContent = '0';
+    timeLeft = DURATION;
+    elapsed = 0;
+    spawnIn = 0.3;
+    running = true;
+    paused = false;
+    pauseBtn.textContent = '⏸';
+    pauseBtn.classList.remove('hidden');
+    pauseHint.classList.add('hidden');
+    updateHud();
+    stopBtn.classList.toggle('hidden', !infiniteMode);
+    startScreen.classList.add('hidden');
+    gameoverScreen.classList.add('hidden');
+    lastFrame = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function updateSwitchBtn() {
+    var other = currentMode === 'snow' ? 'star' : 'snow';
+    switchBtn.textContent = MODES[other].icon + ' Сменить режим';
+  }
+
+  function syncToggles() {
+    infToggleStart.checked = infiniteMode;
+    infToggleEnd.checked = infiniteMode;
+    startDesc.innerHTML = infiniteMode
+      ? 'Выбери режим: снежинки и звёзды будут падать <b>вечно</b>, а скорость и частота останутся прежними. Останавливай игру, когда захочешь!'
+      : 'Выбери режим: у тебя будет <b>1 минута</b>, чтобы поймать как можно больше!';
+  }
+
+  function togglePause() {
+    if (!running) return;
+    if (paused) {
+      paused = false;
+      pauseBtn.textContent = '⏸';
+      pauseHint.classList.add('hidden');
+      lastFrame = performance.now();
+      requestAnimationFrame(loop);
+    } else {
+      paused = true;
+      pauseBtn.textContent = '▶';
+      pauseHint.classList.remove('hidden');
+    }
+  }
+
+  function endGame() {
+    running = false;
+    paused = false;
+    clearFlakes();
+    stopBtn.classList.add('hidden');
+    pauseBtn.textContent = '⏸';
+    pauseBtn.classList.add('hidden');
+    pauseHint.classList.add('hidden');
+    finalCount.textContent = score;
+    updateSwitchBtn();
+
+    if (infiniteMode) {
+      timeVal.textContent = fmt(elapsed);
+      timeLine.style.display = '';
+      bestLine.style.display = 'none'; // в бесконечном режиме рекорд не ведём
+    } else {
+      timeLine.style.display = 'none';
+      var best = 0;
+      try {
+        var key = MODES[currentMode].bestKey;
+        best = parseInt(localStorage.getItem(key) || '0', 10) || 0;
+        if (score > best) {
+          best = score;
+          localStorage.setItem(key, String(score));
+        }
+      } catch (e) { /* localStorage может быть недоступен */ }
+      if (best > 0) {
+        bestCount.textContent = best;
+        bestLine.style.display = '';
+      } else {
+        bestLine.style.display = 'none';
+      }
+    }
+    gameoverScreen.classList.remove('hidden');
+  }
+
+  document.getElementById('btn-snow').addEventListener('click', function () { startGame('snow'); });
+  document.getElementById('btn-star').addEventListener('click', function () { startGame('star'); });
+  document.getElementById('restart-btn').addEventListener('click', function () { startGame(currentMode); });
+  switchBtn.addEventListener('click', function () {
+    startGame(currentMode === 'snow' ? 'star' : 'snow');
+  });
+  infToggleStart.addEventListener('change', function () {
+    infiniteMode = infToggleStart.checked;
+    syncToggles();
+  });
+  infToggleEnd.addEventListener('change', function () {
+    infiniteMode = infToggleEnd.checked;
+    syncToggles();
+  });
+  stopBtn.addEventListener('click', function () {
+    if (running && infiniteMode) endGame();
+  });
+  pauseBtn.addEventListener('click', function () { togglePause(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'p' || e.key === 'P') togglePause();
+  });
+
+  setMode('snow');
+  syncToggles();
+  updateHud();
+})();
+</script>
+</body>
+</html>
